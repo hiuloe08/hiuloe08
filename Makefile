@@ -23,13 +23,15 @@ TWEAK_NAME = 8Ball
 # --- C (file .m) -----------------------------------------------------------
 8Ball_CFLAGS = -fobjc-arc -Wall \
 	-Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value \
-	-Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables
+	-Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables \
+	-Wno-error -Wno-uninitialized-const-pointer
 
 # --- C++ (file .cpp) -------------------------------------------------------
 8Ball_CCFLAGS = -std=c++17 -fno-rtti -fexceptions -DNDEBUG -Wall \
 	-Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value \
 	-Wno-unused-function -fvisibility=hidden \
-	-Wno-unused-private-field -Wno-tautological-undefined-compare
+	-Wno-unused-private-field -Wno-tautological-undefined-compare \
+	-Wno-error -Wno-uninitialized-const-pointer
 
 # --- Objective-C++ (file .mm) ---------------------------------------------
 # BẮT BUỘC: ESP.h dùng `inline constexpr` (C++17) nên .mm cũng phải -std=c++17,
@@ -37,7 +39,8 @@ TWEAK_NAME = 8Ball
 8Ball_OBJCCFLAGS = -std=c++17 -fobjc-arc -fexceptions -Wall \
 	-Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value \
 	-Wno-unused-function -Wno-unused-private-field \
-	-fno-unwind-tables -fno-asynchronous-unwind-tables
+	-fno-unwind-tables -fno-asynchronous-unwind-tables \
+	-Wno-error -Wno-uninitialized-const-pointer
 
 8Ball_LDFLAGS = -Wl,-w
 
