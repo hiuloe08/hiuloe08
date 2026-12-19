@@ -1,1 +1,123 @@
+# GitHub Actions - build tweak Theos -> .deb
+# Đặt file này vào:  .github/workflows/build.yml  (đúng tên thư mục, có dấu chấm ở đầu)
 
+name: Build 8Ball Tweak
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Show toolchain info
+        run: |
+          xcodebuild -version
+          echo "SDK version: $(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "SDK path:    $(xcrun --sdk iphoneos --show-sdk-path)"
+          sw_vers
+
+      # Theos nặng, cache lại để lần build sau nhanh (clone lần đầu ~1-2 phút)
+      - name: Cache Theos
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-${{ runner.os }}-v3
+
+      - name: Install Theos
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          if [ ! -d "$THEOS/.git" ]; then
+            git clone --depth 1 --recursive https://github.com/theos/theos.git "$THEOS"
+          fi
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+
+      - name: Install ldid
+        run: |
+          set -euo pipefail
+          if ! command -v ldid >/dev/null 2>&1; then
+            brew install ldid || true
+          fi
+          if ! command -v ldid >/dev/null 2>&1; then
+            mkdir -p "$HOME/bin"
+            for u in \
+              https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_arm64 \
+              https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
+            do
+              if curl -fsSL -o /tmp/ldid "$u"; then
+                chmod +x /tmp/ldid
+                mv /tmp/ldid "$HOME/bin/ldid"
+                break
+              fi
+            done
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
+          command -v ldid
+          ldid -v || true
+
+      # BƯỚC QUAN TRỌNG: nếu thiếu cái này Theos sẽ chết với lỗi
+      # "You do not have any SDKs in ..." -> link SDK của Xcode vào $THEOS/sdks
+      - name: Link iOS SDK into Theos
+        run: |
+          set -euo pipefail
+          THEOS_DIR="${THEOS:-$HOME/theos}"
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          mkdir -p "$THEOS_DIR/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS_DIR/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "Linked: $THEOS_DIR/sdks/iPhoneOS${SDK_VER}.sdk -> $SDK_PATH"
+          ls -l "$THEOS_DIR/sdks"
+
+      - name: Locate project (tìm thư mục có Makefile)
+        id: locate
+        run: |
+          set -euo pipefail
+          if [ -f Makefile ]; then
+            DIR="$PWD"
+          else
+            MK="$(find . -maxdepth 3 -name Makefile -not -path './.git/*' -print -quit)"
+            if [ -z "$MK" ]; then
+              echo "::error::Không tìm thấy Makefile trong repo. Kiểm tra lại đã upload đúng thư mục chưa."
+              exit 1
+            fi
+            DIR="$(cd "$(dirname "$MK")" && pwd)"
+          fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Build trong: $DIR"
+          ls -la "$DIR"
+
+      - name: Build .deb
+        env:
+          FINALPACKAGE: "1"
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.locate.outputs.dir }}"
+          ROOT="$GITHUB_WORKSPACE"
+          cd "$DIR"
+          make clean || true
+          make package FINALPACKAGE=1
+          mkdir -p "$ROOT/out"
+          find "$DIR" -maxdepth 3 -name '*.deb' -exec cp -f {} "$ROOT/out/" \;
+          echo "----- Kết quả -----"
+          ls -la "$ROOT/out"
+          test -n "$(ls -A "$ROOT/out")" || { echo "::error::make package không sinh ra file .deb nào"; exit 1; }
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: 8Ball-deb-rootless-arm64
+          path: out/*.deb
+          if-no-files-found: error
+          retention-days: 30
